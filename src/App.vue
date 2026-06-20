@@ -65,11 +65,23 @@
             :canCraft="wood >= 2 && hide >= 1"
             :huntRate="huntSuccessRate"
             :food="food"
+            :weatherForecast="weatherForecast"
+            :shelterLevel="shelterLevel"
+            :extraFuel="extraFuel"
+            :warmClothes="warmClothes"
+            :consumptionReduction="consumptionReduction"
+            :forecastAccuracy="forecastAccuracy"
+            :canReinforce="canReinforceShelter"
+            :canStockpile="canStockpileFuel"
+            :canSew="canSewClothes"
             @chop="handleChop"
             @hunt="handleHunt"
             @craft="handleCraft"
             @fire="handleFire"
             @eat="handleEat"
+            @reinforce="handleReinforce"
+            @stockpile="handleStockpile"
+            @sew="handleSew"
           />
         </div>
       </div>
@@ -122,11 +134,23 @@ const {
   isDanger,
   canMakeFire,
   huntSuccessRate,
+  weatherForecast,
+  shelterLevel,
+  extraFuel,
+  warmClothes,
+  consumptionReduction,
+  forecastAccuracy,
+  canReinforceShelter,
+  canStockpileFuel,
+  canSewClothes,
   chopWood,
   hunt,
   makeTools,
   makeFire,
   eatFood,
+  reinforceShelter,
+  stockpileFuel,
+  sewWarmClothes,
   saveGame,
   loadGame,
   getSaveSlots,
@@ -201,6 +225,36 @@ function handleEat() {
   if (food.value > 0) {
     playEat()
     eatFood()
+  } else {
+    playWarning()
+  }
+}
+
+function handleReinforce() {
+  if (canReinforceShelter.value) {
+    playCraft()
+    reinforceShelter()
+    playSuccess()
+  } else {
+    playWarning()
+  }
+}
+
+function handleStockpile() {
+  if (canStockpileFuel.value) {
+    playFire()
+    stockpileFuel()
+    playSuccess()
+  } else {
+    playWarning()
+  }
+}
+
+function handleSew() {
+  if (canSewClothes.value) {
+    playCraft()
+    sewWarmClothes()
+    playSuccess()
   } else {
     playWarning()
   }

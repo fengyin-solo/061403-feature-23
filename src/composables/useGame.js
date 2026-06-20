@@ -14,10 +14,17 @@ export function useGame() {
   const gameOverReason = ref('')
   const actionLog = ref([])
 
+  const weatherForecast = ref('clear')
+  const shelterLevel = ref(0)
+  const extraFuel = ref(0)
+  const warmClothes = ref(0)
+  const preparationUsed = ref(false)
+
   const DAY_DURATION = 30000
   const NIGHT_DURATION = 20000
   const HEAT_CONSUMPTION_RATE = 2
   const BLIZZARD_CHANCE = 0.15
+  const WEATHER_TYPES = ['clear', 'cloudy', 'blizzard']
 
   let dayNightTimer = null
   let nightConsumptionTimer = null
@@ -28,6 +35,18 @@ export function useGame() {
   const canMakeFire = computed(() => wood.value >= 3)
   const canHunt = computed(() => tools.value > 0)
   const huntSuccessRate = computed(() => 0.3 + tools.value * 0.15)
+  const canReinforceShelter = computed(() => wood.value >= 3 && hide.value >= 2)
+  const canStockpileFuel = computed(() => wood.value >= 5)
+  const canSewClothes = computed(() => hide.value >= 3 && tools.value > 0)
+  const forecastAccuracy = computed(() => Math.min(0.95, 0.5 + tools.value * 0.15))
+  const preparationLevel = computed(() => shelterLevel.value + extraFuel.value + warmClothes.value)
+  const consumptionReduction = computed(() => {
+    let reduction = 0
+    reduction += shelterLevel.value * 0.1
+    reduction += extraFuel.value * 0.15
+    reduction += warmClothes.value * 0.12
+    return Math.min(0.6, reduction)
+  })
 
   function addLog(message, type = 'info') {
     const timestamp = new Date().toLocaleTimeString()
@@ -52,7 +71,12 @@ export function useGame() {
   function consumeHeat() {
     if (gameOver.value) return
     
-    const multiplier = isBlizzard.value ? 2 : 1
+    let multiplier = isBlizzard.value ? 2 : 1
+    if (isBlizzard.value) {
+      multiplier = Math.max(1, multiplier * (1 - consumptionReduction.value))
+    } else {
+      multiplier = multiplier * (1 - consumptionReduction.value * 0.5)
+    }
     const consumption = HEAT_CONSUMPTION_RATE * multiplier
     
     if (heat.value >= consumption) {
@@ -69,13 +93,77 @@ export function useGame() {
     checkGameOver()
   }
 
+  function generateForecast() {
+    const actualWeather = Math.random() < BLIZZARD_CHANCE ? 'blizzard' : (Math.random() < 0.4 ? 'cloudy' : 'clear')
+    
+    if (Math.random() < forecastAccuracy.value) {
+      weatherForecast.value = actualWeather
+    } else {
+      const others = WEATHER_TYPES.filter(w => w !== actualWeather)
+      weatherForecast.value = others[Math.floor(Math.random() * others.length)]
+    }
+    
+    const forecastText = {
+      clear: '☀️ 天气预报：今夜晴朗',
+      cloudy: '⛅ 天气预报：今夜多云',
+      blizzard: '❄️ 天气预报：今夜有暴风雪警报！'
+    }
+    addLog(forecastText[weatherForecast.value], 'info')
+  }
+
+  function reinforceShelter() {
+    if (gameOver.value || isNight.value) return
+    if (wood.value < 3 || hide.value < 2) {
+      addLog('材料不足：加固营地需要 3 木头和 2 兽皮', 'warning')
+      return
+    }
+    
+    wood.value -= 3
+    hide.value -= 2
+    shelterLevel.value = Math.min(3, shelterLevel.value + 1)
+    temperature.value = Math.max(0, temperature.value - 4)
+    
+    addLog(`🏕️ 加固营地：防御等级 ${shelterLevel.value}/3，暴风雪消耗降低 ${shelterLevel.value * 10}%`, 'success')
+    checkGameOver()
+  }
+
+  function stockpileFuel() {
+    if (gameOver.value || isNight.value) return
+    if (wood.value < 5) {
+      addLog('木头不足：储备燃料需要 5 木头', 'warning')
+      return
+    }
+    
+    wood.value -= 5
+    extraFuel.value = Math.min(3, extraFuel.value + 1)
+    temperature.value = Math.max(0, temperature.value - 3)
+    
+    addLog(`🔥 储备燃料：储备等级 ${extraFuel.value}/3，暴风雪消耗降低 ${extraFuel.value * 15}%`, 'success')
+    checkGameOver()
+  }
+
+  function sewWarmClothes() {
+    if (gameOver.value || isNight.value) return
+    if (hide.value < 3 || tools.value < 1) {
+      addLog('材料不足：缝制保暖衣物需要 3 兽皮和 1 工具', 'warning')
+      return
+    }
+    
+    hide.value -= 3
+    warmClothes.value = Math.min(3, warmClothes.value + 1)
+    temperature.value = Math.max(0, temperature.value - 5)
+    
+    addLog(`🧥 缝制保暖衣物：衣物等级 ${warmClothes.value}/3，暴风雪消耗降低 ${warmClothes.value * 12}%`, 'success')
+    checkGameOver()
+  }
+
   function startNightCycle() {
     addLog(`夜幕降临，第 ${dayCount.value} 天结束`, 'info')
     nightConsumptionTimer = setInterval(() => {
       consumeHeat()
     }, 1000)
     
-    if (Math.random() < BLIZZARD_CHANCE) {
+    if (weatherForecast.value === 'blizzard' || Math.random() < BLIZZARD_CHANCE) {
       triggerBlizzard()
     }
   }
@@ -84,10 +172,21 @@ export function useGame() {
     dayCount.value++
     addLog(`天亮了，第 ${dayCount.value} 天开始`, 'success')
     isBlizzard.value = false
+    preparationUsed.value = false
+    
+    if (extraFuel.value > 0) {
+      const bonusHeat = extraFuel.value * 15
+      heat.value = Math.min(100, heat.value + bonusHeat)
+      addLog(`🔥 储备燃料释放，获得 ${bonusHeat} 热量`, 'info')
+      extraFuel.value = Math.max(0, extraFuel.value - 1)
+    }
+    
     if (nightConsumptionTimer) {
       clearInterval(nightConsumptionTimer)
       nightConsumptionTimer = null
     }
+    
+    generateForecast()
   }
 
   function toggleDayNight() {
@@ -101,7 +200,22 @@ export function useGame() {
 
   function triggerBlizzard() {
     isBlizzard.value = true
-    addLog('⚠️ 暴风雪来袭！所有消耗加倍！', 'danger')
+    if (preparationLevel.value > 0) {
+      const reducedConsumption = Math.round(consumptionReduction.value * 100)
+      addLog(`⚠️ 暴风雪来袭！消耗降低 ${reducedConsumption}%（准备等级 ${preparationLevel.value}）`, 'warning')
+    } else {
+      addLog('⚠️ 暴风雪来袭！所有消耗加倍！未做任何准备！', 'danger')
+    }
+    
+    if (warmClothes.value > 0 && Math.random() < warmClothes.value * 0.2) {
+      const bonusTemp = warmClothes.value * 5
+      temperature.value = Math.min(100, temperature.value + bonusTemp)
+      addLog(`🧥 保暖衣物生效，体温恢复 ${bonusTemp}`, 'success')
+    }
+    
+    if (shelterLevel.value > 0 && Math.random() < shelterLevel.value * 0.15) {
+      addLog('🏕️ 坚固的营地抵御了部分暴风雪冲击！', 'success')
+    }
   }
 
   function chopWood() {
@@ -230,6 +344,10 @@ export function useGame() {
       isDay: isDay.value,
       dayCount: dayCount.value,
       isBlizzard: isBlizzard.value,
+      weatherForecast: weatherForecast.value,
+      shelterLevel: shelterLevel.value,
+      extraFuel: extraFuel.value,
+      warmClothes: warmClothes.value,
       savedAt: Date.now()
     }
     localStorage.setItem(`snowSurvival_${slot}`, JSON.stringify(gameState))
@@ -254,6 +372,10 @@ export function useGame() {
       isDay.value = gameState.isDay
       dayCount.value = gameState.dayCount
       isBlizzard.value = gameState.isBlizzard
+      weatherForecast.value = gameState.weatherForecast || 'clear'
+      shelterLevel.value = gameState.shelterLevel || 0
+      extraFuel.value = gameState.extraFuel || 0
+      warmClothes.value = gameState.warmClothes || 0
       gameOver.value = false
       gameOverReason.value = ''
       actionLog.value = []
@@ -307,6 +429,11 @@ export function useGame() {
     isDay.value = true
     dayCount.value = 1
     isBlizzard.value = false
+    weatherForecast.value = 'clear'
+    shelterLevel.value = 0
+    extraFuel.value = 0
+    warmClothes.value = 0
+    preparationUsed.value = false
     gameOver.value = false
     gameOverReason.value = ''
     actionLog.value = []
@@ -315,11 +442,13 @@ export function useGame() {
     startTimers()
     
     addLog('新游戏开始！祝你好运！', 'success')
+    generateForecast()
   }
 
   onMounted(() => {
     startTimers()
     addLog('欢迎来到雪地生存！白天收集资源，夜晚保持温暖。', 'info')
+    generateForecast()
   })
 
   onUnmounted(() => {
@@ -344,11 +473,24 @@ export function useGame() {
     canMakeFire,
     canHunt,
     huntSuccessRate,
+    weatherForecast,
+    shelterLevel,
+    extraFuel,
+    warmClothes,
+    preparationLevel,
+    consumptionReduction,
+    forecastAccuracy,
+    canReinforceShelter,
+    canStockpileFuel,
+    canSewClothes,
     chopWood,
     hunt,
     makeTools,
     makeFire,
     eatFood,
+    reinforceShelter,
+    stockpileFuel,
+    sewWarmClothes,
     saveGame,
     loadGame,
     getSaveSlots,
